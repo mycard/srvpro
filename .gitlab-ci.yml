@@ -14,7 +14,7 @@ variables:
 .docker-x86:
   extends: .docker-op
   tags:
-    - docker
+    - buildkit
   variables:
     ARCH: x86
     USE_MAT_CACHER: "1"
