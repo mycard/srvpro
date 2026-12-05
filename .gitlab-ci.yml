@@ -32,8 +32,7 @@ variables:
 .build_lite:
   stage: build
   script:
-    - docker build --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite
+    - docker buildx build --push --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite .
 
 build_lite_x86:
   extends:
@@ -51,15 +50,13 @@ build_lite_avx2_x86:
   variables:
     USE_SIMD: avx2
   script:
-    - docker build --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite
+    - docker buildx build --push --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite .
 
 .build_full:
   stage: build2
   script:
-    - docker build --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite --pull --no-cache -t
+    - docker buildx build --push --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite --pull --no-cache -t
       $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-full .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-full
 
 build_full_x86:
   extends:
@@ -75,26 +72,20 @@ build_full_avx2_x86:
   extends: .docker-x86
   stage: build2
   script:
-    - docker build --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite --pull --no-cache -t
+    - docker buildx build --push --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite --pull --no-cache -t
       $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-full .
-    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-full
 
 .deploy_image:
   stage: deploy
   extends: .docker-x86
   script:
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-$DEPLOY_TYPE
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm-$DEPLOY_TYPE
-    - docker manifest create $CI_REGISTRY_IMAGE:$DEPLOY_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-$DEPLOY_TYPE $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm-$DEPLOY_TYPE
-    - docker manifest push $CI_REGISTRY_IMAGE:$DEPLOY_TAG
+    - docker buildx imagetools create -t $CI_REGISTRY_IMAGE:$DEPLOY_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-$DEPLOY_TYPE $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm-$DEPLOY_TYPE
 
 .deploy_avx2_image:
   stage: deploy
   extends: .docker-x86
   script:
-    - docker pull $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-$DEPLOY_TYPE
-    - docker tag $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-$DEPLOY_TYPE $CI_REGISTRY_IMAGE:$DEPLOY_TAG
-    - docker push $CI_REGISTRY_IMAGE:$DEPLOY_TAG
+    - docker buildx imagetools create --prefer-index=false -t $CI_REGISTRY_IMAGE:$DEPLOY_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-$DEPLOY_TYPE
 
 deploy_lite:
   extends: .deploy_image
