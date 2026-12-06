@@ -2783,8 +2783,8 @@
       });
     }
     client.on('error', closeHandler);
-    server.on('close', function(had_error) {
-      var room;
+    server.on('close', async function(had_error) {
+      var replay_wait_timer, room;
       if (!server.isClosed) {
         server.isClosed = true;
       }
@@ -2801,6 +2801,21 @@
         ygopro.stoc_send_chat(server.client, "${server_closed}", ygopro.constants.COLORS.RED);
         //if room and settings.modules.replay_delay
         //  room.send_replays()
+        // ygopro exits right after DUEL_END; let the queued DUEL_END handler finish sending the delayed replays before the kick.
+        // Sending takes milliseconds. The 10-second cap only guards against a client that stops reading, whose writes never
+        // call back; it has to exceed the 5-second waitForReplay at the start of the DUEL_END handler.
+        replay_wait_timer = null;
+        await Promise.race([
+          server_data_queue.onIdle(),
+          new Promise(function(resolve) {
+            return replay_wait_timer = setTimeout(resolve,
+          10000);
+          })
+        ]);
+        clearTimeout(replay_wait_timer);
+        if (!server.client || server.client.isClosed) {
+          return;
+        }
         CLIENT_kick(server.client);
         SERVER_clear_disconnect(server);
       }

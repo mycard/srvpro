@@ -43,6 +43,7 @@
     "test:duel-finalization": "node duel-finalization.test.js",
     "test:connection-count": "node connection-count.test.js",
     "test:spectator-replay": "node mycard-spectator-replay.test.js",
+    "test:replay-delivery": "node replay-delivery.test.js",
     "start": "node ygopro-server.js | bunyan",
     "tournament": "node ygopro-tournament.js",
     "pre": "node ygopro-pre.js",
