@@ -1,3 +1,8 @@
+include:
+  - project: mycard/docker-ci-template
+    ref: 7df292ab865cd990bfc76a1611c61d2234a2ad67
+    file: /ci/build.yml
+
 stages:
   - build
   - build2
@@ -45,12 +50,42 @@ build_lite_arm:
     - .build_lite
 
 build_lite_avx2_x86:
-  extends: .docker-x86
-  stage: build
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  extends: .docker-ci:build-x86
+  tags:
+    - buildkit
   variables:
+    ARCH: x86
+    USE_MAT_CACHER: '1'
     USE_SIMD: avx2
+    DOCKER_CI_NO_CACHE: 'true'
+    DOCKER_CI_VARIANT: build_lite_avx2_x86
+  stage: build
   script:
-    - docker buildx build --push --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite .
+    - |
+      docker_ci_context="$(pwd -P)"
+      if [ "$docker_ci_context" = "$CI_PROJECT_DIR" ]; then
+        DOCKER_CI_ROOT=.
+      else
+        DOCKER_CI_ROOT="${docker_ci_context#"$CI_PROJECT_DIR"/}"
+      fi
+      DOCKER_CI_DOCKERFILE="$DOCKER_CI_ROOT/./Dockerfile.lite"
+      set -- "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite"
+      docker_ci_target="$1"
+      DOCKER_CI_IMAGE="${docker_ci_target%:*}"
+      DOCKER_CI_BUILD_TAGS=
+      for docker_ci_target in "$@"; do
+        test "${docker_ci_target%:*}" = "$DOCKER_CI_IMAGE"
+        DOCKER_CI_BUILD_TAGS="$DOCKER_CI_BUILD_TAGS ${docker_ci_target##*:}"
+      done
+      cd "$CI_PROJECT_DIR"
+      DOCKER_CI_ARGS="ALPINE_VERSION=$ALPINE_VERSION
+      USE_MAT_CACHER=$USE_MAT_CACHER
+      USE_SIMD=$USE_SIMD"
+    - !reference ['.docker-ci:build', script]
+  artifacts:
+    paths: []
 
 .build_full:
   stage: build2
@@ -69,11 +104,40 @@ build_full_arm:
     - .build_full
 
 build_full_avx2_x86:
-  extends: .docker-x86
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  extends: .docker-ci:build-x86
+  tags:
+    - buildkit
+  variables:
+    ARCH: x86
+    USE_MAT_CACHER: '1'
+    USE_SIMD: sse2
+    DOCKER_CI_NO_CACHE: 'true'
+    DOCKER_CI_VARIANT: build_full_avx2_x86
   stage: build2
   script:
-    - docker buildx build --push --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite --pull --no-cache -t
-      $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-full .
+    - |
+      docker_ci_context="$(pwd -P)"
+      if [ "$docker_ci_context" = "$CI_PROJECT_DIR" ]; then
+        DOCKER_CI_ROOT=.
+      else
+        DOCKER_CI_ROOT="${docker_ci_context#"$CI_PROJECT_DIR"/}"
+      fi
+      DOCKER_CI_DOCKERFILE="$DOCKER_CI_ROOT/Dockerfile"
+      set -- "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-full"
+      docker_ci_target="$1"
+      DOCKER_CI_IMAGE="${docker_ci_target%:*}"
+      DOCKER_CI_BUILD_TAGS=
+      for docker_ci_target in "$@"; do
+        test "${docker_ci_target%:*}" = "$DOCKER_CI_IMAGE"
+        DOCKER_CI_BUILD_TAGS="$DOCKER_CI_BUILD_TAGS ${docker_ci_target##*:}"
+      done
+      cd "$CI_PROJECT_DIR"
+      DOCKER_CI_ARGS="BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-lite"
+    - !reference ['.docker-ci:build', script]
+  artifacts:
+    paths: []
 
 .deploy_image:
   stage: deploy
