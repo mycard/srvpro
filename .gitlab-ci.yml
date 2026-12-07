@@ -1,8 +1,10 @@
 include:
   - project: mycard/docker-ci-template
-    ref: 7df292ab865cd990bfc76a1611c61d2234a2ad67
-    file: /ci/build.yml
-
+    ref: v1.0.2
+    file:
+      - /ci/build.yml
+      - /ci/publish.yml
+      - /ci/utility.yml
 stages:
   - build
   - build2
@@ -14,7 +16,7 @@ variables:
 
 .docker-op:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
 
 .docker-x86:
   extends: .docker-op
@@ -37,8 +39,24 @@ variables:
 .build_lite:
   stage: build
   script:
-    - docker buildx build --push --build-arg ALPINE_VERSION=$ALPINE_VERSION --build-arg USE_MAT_CACHER=$USE_MAT_CACHER --build-arg USE_SIMD=$USE_SIMD --pull --no-cache -f ./Dockerfile.lite -t $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite .
-
+    - |-
+      if [ -z "${DOCKER_CI_ARCH:-}" ]; then
+        case "$(uname -m)" in
+          x86_64) DOCKER_CI_ARCH=x86 ;;
+          aarch64) DOCKER_CI_ARCH=arm ;;
+          *) exit 2 ;;
+        esac
+      fi
+      DOCKER_CI_VARIANT="${DOCKER_CI_VARIANT:-image}"
+    - |
+      DOCKER_CI_BUILD_MODE=push
+      DOCKER_CI_DOCKERFILE="Dockerfile.lite"
+      DOCKER_CI_NO_CACHE="true"
+      export DOCKER_CI_ARG__ALPINE_VERSION="$ALPINE_VERSION"
+      export DOCKER_CI_ARG__USE_MAT_CACHER="$USE_MAT_CACHER"
+      export DOCKER_CI_ARG__USE_SIMD="$USE_SIMD"
+      DOCKER_CI_BUILD_TAGS="$CI_COMMIT_REF_SLUG-$ARCH-lite"
+    - !reference ['.docker-ci:build', script]
 build_lite_x86:
   extends:
     - .docker-x86
@@ -51,7 +69,7 @@ build_lite_arm:
 
 build_lite_avx2_x86:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-x86
   tags:
     - buildkit
@@ -90,9 +108,21 @@ build_lite_avx2_x86:
 .build_full:
   stage: build2
   script:
-    - docker buildx build --push --build-arg BASE_IMAGE=$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite --pull --no-cache -t
-      $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-full .
-
+    - |-
+      if [ -z "${DOCKER_CI_ARCH:-}" ]; then
+        case "$(uname -m)" in
+          x86_64) DOCKER_CI_ARCH=x86 ;;
+          aarch64) DOCKER_CI_ARCH=arm ;;
+          *) exit 2 ;;
+        esac
+      fi
+      DOCKER_CI_VARIANT="${DOCKER_CI_VARIANT:-image}"
+    - |
+      DOCKER_CI_BUILD_MODE=push
+      DOCKER_CI_NO_CACHE="true"
+      export DOCKER_CI_ARG__BASE_IMAGE="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-$ARCH-lite"
+      DOCKER_CI_BUILD_TAGS="$CI_COMMIT_REF_SLUG-$ARCH-full"
+    - !reference ['.docker-ci:build', script]
 build_full_x86:
   extends:
     - .docker-x86
@@ -105,7 +135,7 @@ build_full_arm:
 
 build_full_avx2_x86:
   before_script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-x86
   tags:
     - buildkit
@@ -140,17 +170,29 @@ build_full_avx2_x86:
     paths: []
 
 .deploy_image:
+  resource_group: docker-ci-registry
   stage: deploy
   extends: .docker-x86
   script:
-    - docker buildx imagetools create -t $CI_REGISTRY_IMAGE:$DEPLOY_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-$DEPLOY_TYPE $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm-$DEPLOY_TYPE
-
+    - |
+      ci_destination="$CI_REGISTRY_IMAGE:$DEPLOY_TAG"
+      DOCKER_CI_IMAGE="${ci_destination%:*}"
+      DOCKER_CI_MANIFEST_TAGS="${ci_destination##*:}"
+      DOCKER_CI_SOURCE_X86="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-$DEPLOY_TYPE"
+      DOCKER_CI_SOURCE_ARM="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-arm-$DEPLOY_TYPE"
+      DOCKER_CI_BUILD_ARM="true"
+    - !reference ['.docker-ci:publish-from-refs', script]
 .deploy_avx2_image:
+  resource_group: docker-ci-registry
   stage: deploy
   extends: .docker-x86
   script:
-    - docker buildx imagetools create --prefer-index=false -t $CI_REGISTRY_IMAGE:$DEPLOY_TAG $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-$DEPLOY_TYPE
-
+    - |
+      ci_destination="$CI_REGISTRY_IMAGE:$DEPLOY_TAG"
+      DOCKER_CI_IMAGE="${ci_destination%:*}"
+      DOCKER_CI_MANIFEST_TAGS="${ci_destination##*:}"
+      DOCKER_CI_PROMOTE_FROM="$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG-x86-avx2-$DEPLOY_TYPE"
+    - !reference ['.docker-ci:promote', script]
 deploy_lite:
   extends: .deploy_image
   variables:
