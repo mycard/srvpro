@@ -1579,7 +1579,21 @@ class Room
     catch e
       log.warn 'CREATE ROOM FAIL', e
       @error = "${create_room_failed}"
+  # ygopro sends a duel's last messages (MSG_WIN, REPLAY, DUEL_END) and then exits. The process exit, or a
+  # closed socket that kicks the last player, can be handled while those messages still wait in a STOC
+  # queue; the room must outlive them, or the win and the replay of the deciding duel are lost.
+  wait_stoc_drained: (timeout_ms) ->
+    deadline = Date.now() + timeout_ms
+    while Date.now() < deadline
+      open = (player for player in @players when player and player.server and !player.server.isClosed and !player.server.destroyed)
+      break if !open.length and !@pending_stoc
+      await new Promise (resolve) -> setTimeout(resolve, 20)
+    return
+
   delete: ->
+    return if @deleted or @delete_waiting
+    @delete_waiting = true
+    await @wait_stoc_drained(5000)
     return if @deleted
     mycardSpectatorReplay.clearRoom(@name)
     #log.info 'room-delete', this.name, ROOM_all.length
@@ -2073,6 +2087,10 @@ netRequestHandler = (client) ->
     room=ROOM_all[server.client.rid]
     #log.info "server close", server.client.ip, ROOM_connected_ip[server.client.ip]
     room.disconnector = 'server' if room and !server.system_kicked and !server.had_new_reconnection
+    # The messages ygopro sent before closing (a duel's MSG_WIN, REPLAY, DUEL_END) may still wait in the
+    # STOC queue: let them reach the room and the client before the kick.
+    await server_data_queue.onIdle()
+    return if !server.client
     unless server.client.isClosed
       ygopro.stoc_send_chat(server.client, "${server_closed}", ygopro.constants.COLORS.RED)
       #if room and settings.modules.replay_delay
@@ -2205,7 +2223,13 @@ netRequestHandler = (client) ->
   queuedServerDataHandler = (stoc_buffer) ->
     if server.isClosed
       return
-    return await server_data_queue.add(() -> serverDataHandler(stoc_buffer))
+    # Counted per room, so that Room::delete waits until these messages are handled.
+    room = if server.client then ROOM_all[server.client.rid] else null
+    room.pending_stoc = (room.pending_stoc or 0) + 1 if room
+    try
+      return await server_data_queue.add(() -> serverDataHandler(stoc_buffer))
+    finally
+      room.pending_stoc-- if room
 
   server.on 'data', queuedServerDataHandler
   return
