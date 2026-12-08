@@ -2068,8 +2068,41 @@
       }
     }
 
-    delete() {
+    // ygopro sends a duel's last messages (MSG_WIN, REPLAY, DUEL_END) and then exits. The process exit, or a
+    // closed socket that kicks the last player, can be handled while those messages still wait in a STOC
+    // queue; the room must outlive them, or the win and the replay of the deciding duel are lost.
+    async wait_stoc_drained(timeout_ms) {
+      var deadline, open, player;
+      deadline = Date.now() + timeout_ms;
+      while (Date.now() < deadline) {
+        open = (function() {
+          var j, len, ref, results;
+          ref = this.players;
+          results = [];
+          for (j = 0, len = ref.length; j < len; j++) {
+            player = ref[j];
+            if (player && player.server && !player.server.isClosed && !player.server.destroyed) {
+              results.push(player);
+            }
+          }
+          return results;
+        }).call(this);
+        if (!open.length && !this.pending_stoc) {
+          break;
+        }
+        await new Promise(function(resolve) {
+          return setTimeout(resolve, 20);
+        });
+      }
+    }
+
+    async delete() {
       var end_time, form_data, formatted_replays, index, j, len, log_rep_id, name, name_vpass, player_datas, post_score_process, recorder_buffer, ref, ref1, repbuf, replay_id, room_name, score, score_array, score_form;
+      if (this.deleted || this.delete_waiting) {
+        return;
+      }
+      this.delete_waiting = true;
+      await this.wait_stoc_drained(5000);
       if (this.deleted) {
         return;
       }
@@ -2783,7 +2816,7 @@
       });
     }
     client.on('error', closeHandler);
-    server.on('close', function(had_error) {
+    server.on('close', async function(had_error) {
       var room;
       if (!server.isClosed) {
         server.isClosed = true;
@@ -2796,6 +2829,12 @@
       if (room && !server.system_kicked && !server.had_new_reconnection) {
         //log.info "server close", server.client.ip, ROOM_connected_ip[server.client.ip]
         room.disconnector = 'server';
+      }
+      // The messages ygopro sent before closing (a duel's MSG_WIN, REPLAY, DUEL_END) may still wait in the
+      // STOC queue: let them reach the room and the client before the kick.
+      await server_data_queue.onIdle();
+      if (!server.client) {
+        return;
       }
       if (!server.client.isClosed) {
         ygopro.stoc_send_chat(server.client, "${server_closed}", ygopro.constants.COLORS.RED);
@@ -2960,12 +2999,24 @@
       }
     };
     queuedServerDataHandler = async function(stoc_buffer) {
+      var room;
       if (server.isClosed) {
         return;
       }
-      return (await server_data_queue.add(function() {
-        return serverDataHandler(stoc_buffer);
-      }));
+      // Counted per room, so that Room::delete waits until these messages are handled.
+      room = server.client ? ROOM_all[server.client.rid] : null;
+      if (room) {
+        room.pending_stoc = (room.pending_stoc || 0) + 1;
+      }
+      try {
+        return (await server_data_queue.add(function() {
+          return serverDataHandler(stoc_buffer);
+        }));
+      } finally {
+        if (room) {
+          room.pending_stoc--;
+        }
+      }
     };
     server.on('data', queuedServerDataHandler);
   };
