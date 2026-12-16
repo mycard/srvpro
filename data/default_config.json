@@ -207,6 +207,14 @@
       "banCount": 0,
       "ttl": 600
     },
+    "spawn_helper": {
+      "enabled": false,
+      "helper_socket": "",
+      "request_timeout": 2000,
+      "reconnect_interval": 2000,
+      "orphan_poll_interval": 5000,
+      "quit_timeout": 200
+    },
     "neos": {
       "enabled": false,
       "port": 7977,

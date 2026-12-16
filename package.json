@@ -39,10 +39,13 @@
   "license": "AGPL-3.0",
   "scripts": {
     "build": "coffee -c *.coffee && tsc",
+    "build:spawn-helper": "cargo build --release --locked --manifest-path spawn-helper/Cargo.toml",
     "test:deck-delete": "node deck-delete.test.js",
     "test:duel-finalization": "node duel-finalization.test.js",
     "test:connection-count": "node connection-count.test.js",
     "test:spectator-replay": "node mycard-spectator-replay.test.js",
+    "test:spawn-helper": "node spawn-helper.test.js",
+    "test:spawn-room": "node spawn-room.test.js",
     "start": "node ygopro-server.js | bunyan",
     "tournament": "node ygopro-tournament.js",
     "pre": "node ygopro-pre.js",

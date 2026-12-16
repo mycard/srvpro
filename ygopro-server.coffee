@@ -510,6 +510,10 @@ init = () ->
     AthleticChecker = require("./athletic-check.js").AthleticChecker
     athleticChecker = global.athleticChecker = new AthleticChecker(settings.modules.athletic_check)
 
+  if settings.modules.spawn_helper.enabled
+    SpawnClient = require('./spawn-client.js').SpawnClient
+    global.spawnClient = new SpawnClient(settings.modules.spawn_helper, log)
+
   if settings.modules.http.websocket_roomlist
     roomlist = global.roomlist = require './roomlist.js'
   if settings.modules.i18n.auto_pick
@@ -736,7 +740,7 @@ ROOM_ban_player = global.ROOM_ban_player = (name, ip, reason, countadd = 1)->
 ROOM_kick = (name, callback)->
   found = false
   for room in ROOM_all when room and room.established
-    continue unless name == "all" or name == room.process_pid.toString() or name == room.name
+    continue unless name == "all" or name == String(room.process_pid) or name == room.name
     found = true
     room.terminate()
   callback(null, found)
@@ -1355,6 +1359,8 @@ SOCKET_flush_data = global.SOCKET_flush_data = (sk, datas) ->
   return true
 
 global.rawSpawn = (param) ->
+  if global.spawnClient
+    return global.spawnClient.spawn './ygopro', param, path.resolve('ygopro')
   spawn './ygopro', param, {cwd: 'ygopro'}
 
 class Room
@@ -1538,6 +1544,10 @@ class Room
     try
       @process = global.rawSpawn.call this, param
       @process_pid = @process.pid
+      # Through the spawn helper the pid arrives a little later.
+      @process.on 'spawn', =>
+        @process_pid = @process.pid
+        return
       @process.on 'error', (err)=>
         log.warn 'CREATE ROOM ERROR', err
         _.each @players, (player)->
@@ -3965,7 +3975,7 @@ if true
         roomsjson = [];
         for room in ROOM_all when room and room.established
           roomsjson.push({
-            roomid: room.process_pid.toString(),
+            roomid: String(room.process_pid),
             roomname: if pass_validated then room.name else room.name.split('$', 2)[0],
             roommode: room.hostinfo.mode,
             needpass: (room.name.indexOf('$') != -1).toString(),
@@ -4170,7 +4180,7 @@ if true
           return
         death_room_found = false
         for room in ROOM_all when room
-          continue unless u.query.death == "all" or u.query.death == room.process_pid.toString() or u.query.death == room.name
+          continue unless u.query.death == "all" or u.query.death == String(room.process_pid) or u.query.death == room.name
           if room.start_death()
             death_room_found = true
         response.writeHead(200)
@@ -4186,7 +4196,7 @@ if true
           return
         death_room_found = false
         for room in ROOM_all when room
-          continue unless u.query.deathcancel == "all" or u.query.deathcancel == room.process_pid.toString() or u.query.deathcancel == room.name
+          continue unless u.query.deathcancel == "all" or u.query.deathcancel == String(room.process_pid) or u.query.deathcancel == room.name
           if room.cancel_death()
             death_room_found = true
         response.writeHead(200)

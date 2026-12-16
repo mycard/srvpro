@@ -1,0 +1,14 @@
+[package]
+name = "spawn-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Starts srvpro room processes so that the large main server process never forks"
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+panic = "abort"
+lto = true
+codegen-units = 1
