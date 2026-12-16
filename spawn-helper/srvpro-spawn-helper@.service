@@ -1,0 +1,34 @@
+# Example unit: one spawn-helper per srvpro instance, e.g. srvpro-spawn-helper@athletic.service.
+# srvpro's config: "spawn_helper": { "enabled": true, "helper_socket": "/run/srvpro-spawn-helper/athletic.sock" }
+# Adjust User/Group and the binary path to the host.
+[Unit]
+Description=srvpro room spawner (%i)
+# Keep restarting: while the helper is down srvpro starts rooms directly.
+StartLimitIntervalSec=0
+
+[Service]
+User=mycard
+Group=mycard
+RuntimeDirectory=srvpro-spawn-helper
+RuntimeDirectoryMode=0700
+# Shared by all instances: keep it when one instance stops.
+RuntimeDirectoryPreserve=yes
+ExecStart=/home/mycard/ygopro-server/spawn-helper/target/release/spawn-helper /run/srvpro-spawn-helper/%i.sock
+# Rooms inherit these. Values as rooms started by srvpro under PM2 had them on tiramisu (2026-12-15):
+# LANG, open files 1048576, core and processes unlimited. HOME comes from User=.
+Environment=LANG=en_US.UTF-8
+LimitNOFILE=1048576
+LimitCORE=infinity
+LimitNPROC=infinity
+Restart=always
+RestartSec=1
+# Rooms are this service's children: stopping or restarting the helper must not kill them.
+# (Rooms of a srvpro stopped by PM2 are ended by srvpro itself, through the helper.)
+KillMode=process
+# Rooms are in this unit's cgroup: one room killed by the OOM killer must not stop the unit, and the unit must not
+# cap the number of rooms.
+OOMPolicy=continue
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

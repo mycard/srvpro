@@ -361,7 +361,7 @@
   };
 
   init = async function() {
-    var AthleticChecker, Challonge, DataManager, chat_color, config, cppversion, defaultConfig, default_data, dirPath, dns, e, get_rooms_count, has_neos_ip_header, http_server, https, httpsOptions, https_server, imported, j, key, keysFromEnv, l, len, len1, len2, m, main_http_server, mkdirList, neosHttpServer, neosWsServer, plugin_filename, plugin_list, plugin_path, ref, settingKey, val, valFromDefault, ws;
+    var AthleticChecker, Challonge, DataManager, SpawnClient, chat_color, config, cppversion, defaultConfig, default_data, dirPath, dns, e, get_rooms_count, has_neos_ip_header, http_server, https, httpsOptions, https_server, imported, j, key, keysFromEnv, l, len, len1, len2, m, main_http_server, mkdirList, neosHttpServer, neosWsServer, plugin_filename, plugin_list, plugin_path, ref, settingKey, val, valFromDefault, ws;
     log.info('Reading config.');
     await createDirectoryIfNotExists("./config");
     await importOldConfig();
@@ -660,6 +660,10 @@
     if (settings.modules.athletic_check.enabled) {
       AthleticChecker = require("./athletic-check.js").AthleticChecker;
       athleticChecker = global.athleticChecker = new AthleticChecker(settings.modules.athletic_check);
+    }
+    if (settings.modules.spawn_helper.enabled) {
+      SpawnClient = require('./spawn-client.js').SpawnClient;
+      global.spawnClient = new SpawnClient(settings.modules.spawn_helper, log);
     }
     if (settings.modules.http.websocket_roomlist) {
       roomlist = global.roomlist = require('./roomlist.js');
@@ -970,7 +974,7 @@
       if (!(room && room.established)) {
         continue;
       }
-      if (!(name === "all" || name === room.process_pid.toString() || name === room.name)) {
+      if (!(name === "all" || name === String(room.process_pid) || name === room.name)) {
         continue;
       }
       found = true;
@@ -1801,6 +1805,9 @@
   };
 
   global.rawSpawn = function(param) {
+    if (global.spawnClient) {
+      return global.spawnClient.spawn('./ygopro', param, path.resolve('ygopro'));
+    }
     return spawn('./ygopro', param, {
       cwd: 'ygopro'
     });
@@ -2011,6 +2018,10 @@
       try {
         this.process = global.rawSpawn.call(this, param);
         this.process_pid = this.process.pid;
+        // Through the spawn helper the pid arrives a little later.
+        this.process.on('spawn', () => {
+          this.process_pid = this.process.pid;
+        });
         this.process.on('error', (err) => {
           log.warn('CREATE ROOM ERROR', err);
           _.each(this.players, function(player) {
@@ -5365,7 +5376,7 @@
             room = ROOM_all[j];
             if (room && room.established) {
               roomsjson.push({
-                roomid: room.process_pid.toString(),
+                roomid: String(room.process_pid),
                 roomname: pass_validated ? room.name : room.name.split('$', 2)[0],
                 roommode: room.hostinfo.mode,
                 needpass: (room.name.indexOf('$') !== -1).toString(),
@@ -5619,7 +5630,7 @@
             if (!(room)) {
               continue;
             }
-            if (!(u.query.death === "all" || u.query.death === room.process_pid.toString() || u.query.death === room.name)) {
+            if (!(u.query.death === "all" || u.query.death === String(room.process_pid) || u.query.death === room.name)) {
               continue;
             }
             if (room.start_death()) {
@@ -5644,7 +5655,7 @@
             if (!(room)) {
               continue;
             }
-            if (!(u.query.deathcancel === "all" || u.query.deathcancel === room.process_pid.toString() || u.query.deathcancel === room.name)) {
+            if (!(u.query.deathcancel === "all" || u.query.deathcancel === String(room.process_pid) || u.query.deathcancel === room.name)) {
               continue;
             }
             if (room.cancel_death()) {
