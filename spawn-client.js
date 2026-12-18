@@ -95,6 +95,11 @@ class SpawnClient {
         this.orphans = new Set();
         this.orphanTimer = null;
         this.reconnectTimer = null;
+        // Sweeps after a lost connection (SWEEP_DELAYS): one series at a time, a new loss starts it again; a sweep never
+        // runs while another is reading /proc, it runs once more after it instead.
+        this.sweepTimers = [];
+        this.sweeping = false;
+        this.sweepAgain = false;
         this.lastMessageAt = Date.now();
         this.quitWaiter = null;
         this.disposed = false;
@@ -245,6 +250,8 @@ class SpawnClient {
         process.removeListener("SIGINT", this.onSigint);
         process.removeListener("exit", this.removeSocket);
         clearTimeout(this.reconnectTimer);
+        this.sweepTimers.forEach((t) => clearTimeout(t));
+        this.sweepTimers = [];
         if (this.orphanTimer) {
             clearInterval(this.orphanTimer);
         }
@@ -543,9 +550,10 @@ class SpawnClient {
         }
         // The helper may have left a room it never reported (killed between starting it and sending P), or not yet
         // carried out a K for a room given up. A room that has only just been forked shows its environment once it has
-        // exec'd: look again a little later.
-        for (const delay of SWEEP_DELAYS) {
-            setTimeout(() => this.sweepUnknownRooms(), delay);
+        // exec'd: look again a little later. Only a connection that was ready can have been asked for rooms (S and K
+        // are sent only then): a connection that never got there (no helper listening) leaves nothing to look for.
+        if (wasReady) {
+            this.scheduleSweeps();
         }
         if (!this.disposed && !this.quitting) {
             clearTimeout(this.reconnectTimer);
@@ -566,6 +574,25 @@ class SpawnClient {
         catch (e) {
             return false;
         }
+    }
+    // Debounced: a series already pending is dropped and the whole series starts again from now.
+    scheduleSweeps() {
+        this.sweepTimers.forEach((t) => clearTimeout(t));
+        this.sweepTimers = SWEEP_DELAYS.map((delay) => setTimeout(() => this.runSweep(), delay));
+    }
+    runSweep() {
+        if (this.sweeping) {
+            this.sweepAgain = true;
+            return;
+        }
+        this.sweeping = true;
+        this.sweepUnknownRooms().finally(() => {
+            this.sweeping = false;
+            if (this.sweepAgain) {
+                this.sweepAgain = false;
+                this.runSweep();
+            }
+        });
     }
     // Rooms the helper started for this process (SRVPRO_SPAWN_OWNER is our output socket path) whose token is not one
     // of the rooms tracked here: of no use to anyone (no player knows their port: their output was refused), so
