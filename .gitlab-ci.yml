@@ -134,7 +134,8 @@ build_full_arm:
     - .build_full
 
 # spawn-helper release binaries (static, musl), built twice in the pinned Rust image and compared; see
-# spawn-helper/README.md. Download from master: /-/jobs/artifacts/master/raw/dist/spawn-helper-<arch>?job=<job>
+# spawn-helper/README.md. Download (API; the web links serve a bot check to curl):
+# /api/v4/projects/mycard%2Fsrvpro/jobs/artifacts/master/raw/dist/spawn-helper-<arch>?job=<job>
 .spawn_helper:
   stage: build
   image: rust@sha256:540c902e99c384163b688bbd8b5b8520e94e7731b27f7bd0eaa56ae1960627ab # rust:1.83.0-slim-bookworm
