@@ -466,6 +466,71 @@ async function testSweepOwner() {
   console.log('ok sweep owner');
 }
 
+// When srvpro sweeps /proc (spawn-client.ts SWEEP_DELAYS, 0/0.2/1/5 s). Pass conditions:
+// A. spawn_helper enabled, no helper listening (as athletic from 04:00 to 14:29 on 2026-12-18): at least 20 failed
+//    reconnects in 3 s, and no sweep.
+// B. The helper comes, the client gets ready, the helper is SIGKILLed: exactly one series, 4 sweeps, in the next 6.5 s
+//    (the failed reconnects after it add none).
+// C. Debounce: a second series asked for 100 ms after the first: 5 sweeps (the first one's 0 s sweep, then the
+//    second series), not 8.
+// D. No overlap: sweeps that take 400 ms each, one series: never two at once; 4 sweeps (the 0.2 s one waits for the
+//    0 s one and runs right after it).
+async function testSweepGating() {
+  await stopHelper();
+  try { fs.unlinkSync(helperSocket); } catch (e) { /* none */ }
+  const counted = (client, ms) => {
+    const c = { sweeps: 0, running: 0, maxRunning: 0 };
+    const orig = client.sweepUnknownRooms.bind(client);
+    client.sweepUnknownRooms = async () => {
+      c.sweeps++;
+      c.running++;
+      c.maxRunning = Math.max(c.maxRunning, c.running);
+      try {
+        if (ms) await sleep(ms);
+        return await orig();
+      } finally {
+        c.running--;
+      }
+    };
+    return c;
+  };
+
+  const a = new SpawnClient(Object.assign({}, baseConfig, { reconnect_interval: 50 }), log);
+  const ca = counted(a);
+  const gen0 = a.generation;
+  await sleep(3000);
+  assert.ok(a.generation - gen0 >= 20, `A: reconnects were tried (${a.generation - gen0})`);
+  assert.strictEqual(ca.sweeps, 0, 'A: no sweep while no helper ever answered');
+
+  await startHelper();
+  await until(() => a.ready, 3000, 'B: client ready');
+  const h = helper;
+  h.kill('SIGKILL');
+  await new Promise((resolve) => h.once('exit', resolve));
+  helper = null;
+  await sleep(6500);
+  assert.strictEqual(ca.sweeps, 4, 'B: one series after losing a ready connection');
+  a.dispose();
+
+  const c = new SpawnClient(Object.assign({}, baseConfig, { reconnect_interval: 50 }), log);
+  const cc = counted(c);
+  c.scheduleSweeps();
+  await sleep(100);
+  c.scheduleSweeps();
+  await sleep(6000);
+  assert.strictEqual(cc.sweeps, 5, 'C: the second series replaces what was left of the first');
+  c.dispose();
+
+  const d = new SpawnClient(Object.assign({}, baseConfig, { reconnect_interval: 50 }), log);
+  const cd = counted(d, 400);
+  d.scheduleSweeps();
+  await sleep(6500);
+  assert.strictEqual(cd.maxRunning, 1, 'D: never two sweeps at once');
+  assert.strictEqual(cd.sweeps, 4, 'D: the overlapping sweep runs once, after');
+  d.dispose();
+  console.log('ok sweep gating');
+}
+
 // Pids of running test rooms ("hold"), from /proc.
 function roomProcesses() {
   return fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)).map(Number).filter((p) => {
@@ -850,12 +915,12 @@ async function bench() {
 }
 
 (async () => {
-  const sections = { basics: testBasics, auth: testOutputAuth, stall: testStall, abnormal: testAbnormal, death: testHelperDeath, switch: testSwitch, drops: testDrops, stallstop: testStallStop, stopmid: testStopMidStart, sweepowner: testSweepOwner, soak: testSoak, switchkill: testSwitchKill, lifetime: testLifetime, nogrowth: testNoGrowth, bench };
+  const sections = { basics: testBasics, auth: testOutputAuth, stall: testStall, abnormal: testAbnormal, death: testHelperDeath, switch: testSwitch, drops: testDrops, stallstop: testStallStop, stopmid: testStopMidStart, sweepowner: testSweepOwner, sweepgating: testSweepGating, soak: testSoak, switchkill: testSwitchKill, lifetime: testLifetime, nogrowth: testNoGrowth, bench };
   try {
     if (process.env.SPAWN_ONLY) {
       await sections[process.env.SPAWN_ONLY]();
     } else {
-      for (const name of ['basics', 'auth', 'stall', 'abnormal', 'death', 'switch', 'drops', 'stallstop', 'stopmid', 'sweepowner', 'soak', 'switchkill', 'lifetime', 'nogrowth']) await sections[name]();
+      for (const name of ['basics', 'auth', 'stall', 'abnormal', 'death', 'switch', 'drops', 'stallstop', 'stopmid', 'sweepowner', 'sweepgating', 'soak', 'switchkill', 'lifetime', 'nogrowth']) await sections[name]();
       if (process.env.SPAWN_BENCH) await bench();
       console.log('all spawn helper tests passed');
     }
