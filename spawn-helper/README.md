@@ -44,9 +44,18 @@ The protocol is described at the top of `src/main.rs`; srvpro's side is `spawn-c
 ## Install
 
 1. Get the binary for your architecture (static, runs on any Linux of that architecture):
-   - from CI, built from master:
-     `https://code.moenext.com/mycard/srvpro/-/jobs/artifacts/master/raw/dist/spawn-helper-x86_64?job=spawn_helper_x86_64`
-     (`spawn-helper-aarch64`, `job=spawn_helper_aarch64` for ARM), each with a `.sha256` next to it; or
+   - from CI, built from master's latest successful pipeline, through the API (the web page links answer
+     command-line clients with a bot check page, not the file), and checked against its `.sha256`:
+
+     ```sh
+     A=x86_64   # or aarch64
+     U="https://code.moenext.com/api/v4/projects/mycard%2Fsrvpro/jobs/artifacts/master/raw/dist/spawn-helper-$A"
+     curl -fL -o "spawn-helper-$A" "$U?job=spawn_helper_$A"
+     curl -fL -o "spawn-helper-$A.sha256" "$U.sha256?job=spawn_helper_$A"
+     sha256sum -c "spawn-helper-$A.sha256"
+     ```
+
+     or
    - build it yourself (needs Docker): `sh spawn-helper/build-release.sh OUTDIR`. It builds twice in a pinned Rust
      image and fails if the two builds differ, so you get the same bytes as CI for the same source; or
    - with Rust 1.83 (`rust-toolchain.toml`): `cargo build --release --locked` in `spawn-helper/` gives
