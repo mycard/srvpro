@@ -1,21 +1,23 @@
-# Example unit: one spawn-helper per srvpro instance, e.g. srvpro-spawn-helper@athletic.service.
-# srvpro's config: "spawn_helper": { "enabled": true, "helper_socket": "/run/srvpro-spawn-helper/athletic.sock" }
-# Adjust User/Group and the binary path to the host.
+# One spawn-helper per srvpro instance: srvpro-spawn-helper@<instance>.service listens on
+# /run/srvpro-spawn-helper/<instance>.sock. srvpro's config:
+#   "spawn_helper": { "enabled": true, "helper_socket": "/run/srvpro-spawn-helper/<instance>.sock" }
+# Set User/Group to the account srvpro runs as, and ExecStart to where the binary is, in a drop-in
+# (systemctl edit srvpro-spawn-helper@.service); see spawn-helper/README.md.
 [Unit]
 Description=srvpro room spawner (%i)
 # Keep restarting: while the helper is down srvpro starts rooms directly.
 StartLimitIntervalSec=0
 
 [Service]
-User=mycard
-Group=mycard
+User=srvpro
+Group=srvpro
 RuntimeDirectory=srvpro-spawn-helper
 RuntimeDirectoryMode=0700
 # Shared by all instances: keep it when one instance stops.
 RuntimeDirectoryPreserve=yes
-ExecStart=/home/mycard/ygopro-server/spawn-helper/target/release/spawn-helper /run/srvpro-spawn-helper/%i.sock
-# Rooms inherit these. Values as rooms started by srvpro under PM2 had them on tiramisu (2026-12-15):
-# LANG, open files 1048576, core and processes unlimited. HOME comes from User=.
+ExecStart=/usr/local/bin/srvpro-spawn-helper /run/srvpro-spawn-helper/%i.sock
+# Rooms inherit the helper's environment and limits, not srvpro's: give them what srvpro's own rooms have (compare
+# /proc/<pid>/environ and /proc/<pid>/limits of a room srvpro started directly). HOME comes from User=.
 Environment=LANG=en_US.UTF-8
 LimitNOFILE=1048576
 LimitCORE=infinity

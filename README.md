@@ -56,6 +56,7 @@
 ### 高级功能
 * 待补充说明
 * 简易的先行卡更新控制台在 http://srvpro.ygo233.com/pre-dashboard.html 或 http://srvpro-cn.ygo233.com/pre-dashboard.html
+* spawn-helper：由一个独立的小进程开房，srvpro 不再每开一间房就 fork 自己（内存大时每次会卡住几百毫秒）。仅 Linux，见 [spawn-helper/README.md](spawn-helper/README.md)
 
 ### 开发计划
 * 重做CTOS和STOC部分

@@ -133,6 +133,28 @@ build_full_arm:
     - .docker-arm
     - .build_full
 
+# spawn-helper release binaries (static, musl), built twice in the pinned Rust image and compared; see
+# spawn-helper/README.md. Download from master: /-/jobs/artifacts/master/raw/dist/spawn-helper-<arch>?job=<job>
+.spawn_helper:
+  stage: build
+  image: rust@sha256:540c902e99c384163b688bbd8b5b8520e94e7731b27f7bd0eaa56ae1960627ab # rust:1.83.0-slim-bookworm
+  script:
+    - sh spawn-helper/build-release.sh --inside dist
+  artifacts:
+    name: spawn-helper-$CI_COMMIT_SHORT_SHA-$CI_JOB_NAME
+    paths:
+      - dist/
+
+spawn_helper_x86_64:
+  extends: .spawn_helper
+  tags:
+    - buildkit
+
+spawn_helper_aarch64:
+  extends: .spawn_helper
+  tags:
+    - docker-arm
+
 build_full_avx2_x86:
   before_script:
     - !reference [.docker-ci:registry-login, script]
