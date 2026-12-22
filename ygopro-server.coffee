@@ -1703,6 +1703,9 @@ class Room
     @watcher.destroy() if @watcher
     @recorder.destroy() if @recorder
     @deleted = true
+    if @waiting_for_player_interval
+      clearInterval @waiting_for_player_interval
+      @waiting_for_player_interval = null
     index = _.indexOf(ROOM_all, this)
     if settings.modules.reconnect.enabled
       ROOM_clear_disconnect(index)
@@ -3161,7 +3164,17 @@ ygopro.stoc_follow 'HS_PLAYER_CHANGE', true, (buffer, info, client, server, data
         room.waiting_for_player2 = room.waiting_for_player
         room.waiting_for_player_time = settings.modules.arena_mode.ready_time
         if !room.waiting_for_player_interval
-          room.waiting_for_player_interval = setInterval (()-> wait_room_start_arena(ROOM_all[client.rid]);return), 1000
+          arena_interval = setInterval (()->
+            # once the room is gone or the duel has started nothing else clears this interval
+            unless ROOM_all[client.rid] == room and room.duel_stage == ygopro.constants.DUEL_STAGE.BEGIN
+              clearInterval arena_interval
+              if room.waiting_for_player_interval == arena_interval
+                room.waiting_for_player_interval = null
+              return
+            wait_room_start_arena(room)
+            return
+          ), 1000
+          room.waiting_for_player_interval = arena_interval
       else if !room.waiting_for_player and room.waiting_for_player_interval
         clearInterval room.waiting_for_player_interval
         room.waiting_for_player_interval = null
