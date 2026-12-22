@@ -2261,6 +2261,10 @@
         this.recorder.destroy();
       }
       this.deleted = true;
+      if (this.waiting_for_player_interval) {
+        clearInterval(this.waiting_for_player_interval);
+        this.waiting_for_player_interval = null;
+      }
       index = _.indexOf(ROOM_all, this);
       if (settings.modules.reconnect.enabled) {
         ROOM_clear_disconnect(index);
@@ -4158,7 +4162,7 @@
   });
 
   ygopro.stoc_follow('HS_PLAYER_CHANGE', true, async function(buffer, info, client, server, datas) {
-    var is_ready, j, len, p1, p2, player, pos, possibly_max_player, ref, room;
+    var arena_interval, is_ready, j, len, p1, p2, player, pos, possibly_max_player, ref, room;
     room = ROOM_all[client.rid];
     if (!(room && client.pos === 0)) {
       return;
@@ -4212,9 +4216,18 @@
           room.waiting_for_player2 = room.waiting_for_player;
           room.waiting_for_player_time = settings.modules.arena_mode.ready_time;
           if (!room.waiting_for_player_interval) {
-            room.waiting_for_player_interval = setInterval((function() {
-              wait_room_start_arena(ROOM_all[client.rid]);
+            arena_interval = setInterval((function() {
+              // once the room is gone or the duel has started nothing else clears this interval
+              if (!(ROOM_all[client.rid] === room && room.duel_stage === ygopro.constants.DUEL_STAGE.BEGIN)) {
+                clearInterval(arena_interval);
+                if (room.waiting_for_player_interval === arena_interval) {
+                  room.waiting_for_player_interval = null;
+                }
+                return;
+              }
+              wait_room_start_arena(room);
             }), 1000);
+            room.waiting_for_player_interval = arena_interval;
           }
         } else if (!room.waiting_for_player && room.waiting_for_player_interval) {
           clearInterval(room.waiting_for_player_interval);
