@@ -342,7 +342,8 @@
         "enabled": false,
         "port": 7923,
         "cert": "ssl/fullchain.pem",
-        "key": "ssl/privkey.pem"
+        "key": "ssl/privkey.pem",
+        "worker": false
       }
     }
   },
