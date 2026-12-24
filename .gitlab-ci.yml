@@ -33,7 +33,7 @@ variables:
     - docker-arm
   variables:
     ARCH: arm
-    USE_MAT_CACHER: "0"
+    USE_MAT_CACHER: "1"
     USE_SIMD: neon
 
 .build_lite:
