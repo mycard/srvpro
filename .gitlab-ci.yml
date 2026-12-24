@@ -21,7 +21,7 @@ variables:
 .docker-x86:
   extends: .docker-op
   tags:
-    - buildkit
+    - docker
   variables:
     ARCH: x86
     USE_MAT_CACHER: "1"
@@ -72,7 +72,7 @@ build_lite_avx2_x86:
     - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-x86
   tags:
-    - buildkit
+    - docker
   variables:
     ARCH: x86
     USE_MAT_CACHER: '1'
@@ -149,7 +149,7 @@ build_full_arm:
 spawn_helper_x86_64:
   extends: .spawn_helper
   tags:
-    - buildkit
+    - docker
 
 spawn_helper_aarch64:
   extends: .spawn_helper
@@ -161,7 +161,7 @@ build_full_avx2_x86:
     - !reference [.docker-ci:registry-login, script]
   extends: .docker-ci:build-x86
   tags:
-    - buildkit
+    - docker
   variables:
     ARCH: x86
     USE_MAT_CACHER: '1'
