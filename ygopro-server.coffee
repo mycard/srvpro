@@ -660,13 +660,32 @@ init = () ->
     httpsOptions =
       cert: await fs.promises.readFile(settings.modules.http.ssl.cert)
       key: await fs.promises.readFile(settings.modules.http.ssl.key)
-    https_server = https.createServer(httpsOptions, httpRequestListener)
-    https_server.listen settings.modules.http.ssl.port
-    main_http_server = https_server
-  
+    if settings.modules.http.ssl.worker
+      # the HTTPS port in a worker thread; plain requests on it come back through the HTTP port
+      httpsWorker = require './https-worker.js'
+    else
+      https_server = https.createServer(httpsOptions, httpRequestListener)
+      https_server.listen settings.modules.http.ssl.port
+      main_http_server = https_server
+
   if settings.modules.http.websocket_roomlist and roomlist
-    roomlist.init main_http_server, ROOM_all
-  http_server.listen settings.modules.http.port
+    if httpsWorker
+      roomlist.init_worker httpsWorker, ROOM_all
+    else
+      roomlist.init main_http_server, ROOM_all
+  if httpsWorker
+    # the worker forwards to the HTTP port, so it starts once that port listens
+    http_server.listen settings.modules.http.port, ->
+      httpsWorker.start {
+        cert: httpsOptions.cert
+        key: httpsOptions.key
+        port: settings.modules.http.ssl.port
+        http_port: settings.modules.http.port
+        roomlist: !!(settings.modules.http.websocket_roomlist and roomlist)
+      }, log
+      return
+  else
+    http_server.listen settings.modules.http.port
 
   if settings.modules.neos.enabled
     ws = require 'ws'

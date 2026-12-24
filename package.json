@@ -46,6 +46,7 @@
     "test:spectator-replay": "node mycard-spectator-replay.test.js",
     "test:spawn-helper": "node spawn-helper.test.js",
     "test:spawn-room": "node spawn-room.test.js",
+    "test:roomlist-worker": "node roomlist-worker.test.js",
     "test:arena-interval": "node arena-interval.test.js",
     "start": "node ygopro-server.js | bunyan",
     "tournament": "node ygopro-tournament.js",
