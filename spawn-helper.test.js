@@ -322,6 +322,9 @@ async function testSwitch() {
   assert.strictEqual(on2.p.exitCode, 0);
   assert.strictEqual(held.p.kill('SIGKILL'), true);
   await held.done;
+  // the fake room's running `sleep 1` keeps its output connections open up to a second after the shell is killed;
+  // the next section counts srvpro's sockets, so wait until they are closed
+  await until(() => held.closed, 3000, 'held room output closed');
   client.dispose();
   await stopHelper();
   console.log('ok switch');
@@ -815,10 +818,15 @@ async function testLifetime() {
   console.log('ok lifetime');
 }
 
-// No growth. Warm-up: 1000 rooms and 5 reconnects; record the helper's VmRSS and VmHWM (peak). Then 100,000 rooms
-// (~150 live), 3 rounds of 50 stderr floods, 3 x 3 s blocked main loop with 40 writers, 20 reconnects.
-// Pass: VmHWM at the end equals the warm-up peak (never higher at any moment); VmRSS at the end is not above the
-// warm-up value (it may be lower: freed connection thread stacks); no writer output lost.
+// No growth. Warm-up: 1000 rooms and 5 reconnects, then rooms in steps of 10,000 until the helper's anonymous memory
+// (RssAnon: heap and stacks) is the same after 3 steps in a row (at most 30 steps). Then 100,000 rooms (~150 live),
+// 3 rounds of 50 stderr floods, 3 x 3 s blocked main loop with 40 writers, 20 reconnects, 1000 rooms.
+// Pass: the warm-up settles; RssAnon at the end is at most 16 KB (4 pages) above the warm-up value, so a leak of
+// more than ~0.16 bytes per room fails; no writer output lost.
+// Why not VmRSS/VmHWM: they also count file-backed pages (the helper's and libc's code), which grow when a rarely
+// taken path runs for the first time and cannot leak; and RssAnon reaches its ceiling (~400 KB) only after some
+// thousands of rooms, at a point that varies from run to run. Measured: 200,000 rooms after warm-up grew RssAnon by
+// one page (4 KB), and never again after that.
 async function testNoGrowth() {
   await startHelper();
   let client = await newClient();
@@ -845,13 +853,29 @@ async function testNoGrowth() {
       for (let i = 0; i < Math.min(150, total); i++) next();
     });
   };
+  const memory = () => {
+    const text = fs.readFileSync(`/proc/${helper.pid}/status`, 'utf8');
+    const kb = (key) => Number(new RegExp(key + ':\\s+(\\d+)').exec(text)[1]);
+    return { anon: kb('RssAnon'), file: kb('RssFile'), hwm: kb('VmHWM') };
+  };
   await churn(1000);
   await reconnect(5);
-  await churn(1000);
-  const warm = status(helper.pid);
+  let steady = 0;
+  let steps = 0;
+  let last = memory().anon;
+  while (steady < 3) {
+    assert.ok(steps < 30, `warm-up settles (anonymous memory still changing after ${steps} x 10,000 rooms)`);
+    await churn(10000);
+    steps++;
+    const now = memory().anon;
+    steady = now === last ? steady + 1 : 0;
+    last = now;
+  }
+  const warm = memory();
+  console.log('no growth: warm-up settled after', steps, 'x 10,000 rooms;', JSON.stringify(warm));
   const t0 = Date.now();
   await churn(100000);
-  console.log('no growth: 100k rooms in', Math.round((Date.now() - t0) / 1000), 's; helper after warm-up', JSON.stringify(warm), 'now', JSON.stringify(status(helper.pid)));
+  console.log('no growth: 100k rooms in', Math.round((Date.now() - t0) / 1000), 's; helper after warm-up', JSON.stringify(warm), 'now', JSON.stringify(memory()));
   for (let round = 0; round < 3; round++) {
     const rooms = [];
     for (let i = 0; i < 50; i++) rooms.push(room(client, ['flood']));
@@ -877,10 +901,9 @@ async function testNoGrowth() {
   }
   await reconnect(20);
   await churn(1000);
-  const end = status(helper.pid);
+  const end = memory();
   console.log('no growth: helper after warm-up', JSON.stringify(warm), 'at end', JSON.stringify(end));
-  assert.strictEqual(end.hwm, warm.hwm, 'helper peak memory did not grow');
-  assert.ok(end.rss <= warm.rss, 'helper memory did not grow');
+  assert.ok(end.anon - warm.anon <= 16, `helper anonymous memory did not grow (${warm.anon} -> ${end.anon} KB)`);
   client.dispose();
   await stopHelper();
   console.log('ok no growth');
