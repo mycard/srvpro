@@ -818,15 +818,19 @@ async function testLifetime() {
   console.log('ok lifetime');
 }
 
-// No growth. Warm-up: 1000 rooms and 5 reconnects, then rooms in steps of 10,000 until the helper's anonymous memory
-// (RssAnon: heap and stacks) is the same after 3 steps in a row (at most 30 steps). Then 100,000 rooms (~150 live),
-// 3 rounds of 50 stderr floods, 3 x 3 s blocked main loop with 40 writers, 20 reconnects, 1000 rooms.
-// Pass: the warm-up settles; RssAnon at the end is at most 16 KB (4 pages) above the warm-up value, so a leak of
-// more than ~0.16 bytes per room fails; no writer output lost.
-// Why not VmRSS/VmHWM: they also count file-backed pages (the helper's and libc's code), which grow when a rarely
-// taken path runs for the first time and cannot leak; and RssAnon reaches its ceiling (~400 KB) only after some
-// thousands of rooms, at a point that varies from run to run. Measured: 200,000 rooms after warm-up grew RssAnon by
-// one page (4 KB), and never again after that.
+// No growth. Warm-up: 10,000 rooms and 20 reconnects. Then 100,000 rooms (~150 live), 3 rounds of 50 stderr floods,
+// 3 x 3 s blocked main loop with 40 writers, 20 reconnects, 1000 rooms.
+// Pass: the helper's anonymous memory (heap and stacks) at the end is at most 256 KB above the warm-up value; no
+// writer output lost.
+// The limit comes from the smallest leak: a glibc malloc block takes at least 32 bytes on 64-bit, so one leaked block
+// per room is at least 3 MB here, and 256 KB is one block in about 12 rooms. Without a leak a few pages still move
+// (heap top, a thread's malloc arena); up to 16 KB was seen. Growth below the limit, e.g. a small leak per reconnect,
+// is not caught here.
+// Memory is read from /proc/<pid>/smaps_rollup, counted page by page when read. The counters in /proc/<pid>/status
+// (RssAnon, VmRSS, VmHWM) lag behind on some kernels (5.15: 4 to 48 KB low, catching up at arbitrary moments).
+// Transparent huge pages (AnonHugePages) are left out: with them set to "always" the kernel can back a mostly unused
+// region with a whole 2 MB page at any time. One leaked block per room (3 MB) still fails when one such page hides
+// 2 MB of it.
 async function testNoGrowth() {
   await startHelper();
   let client = await newClient();
@@ -854,35 +858,24 @@ async function testNoGrowth() {
     });
   };
   const memory = () => {
-    const text = fs.readFileSync(`/proc/${helper.pid}/status`, 'utf8');
-    const kb = (key) => Number(new RegExp(key + ':\\s+(\\d+)').exec(text)[1]);
-    return { anon: kb('RssAnon'), file: kb('RssFile'), hwm: kb('VmHWM') };
+    const text = fs.readFileSync(`/proc/${helper.pid}/smaps_rollup`, 'utf8');
+    const kb = (key) => Number(new RegExp('^' + key + ':\\s+(\\d+) kB', 'm').exec(text)[1]);
+    const huge = kb('AnonHugePages');
+    return { anon: kb('Anonymous') - huge, huge, rss: kb('Rss') };
   };
-  await churn(1000);
-  await reconnect(5);
-  let steady = 0;
-  let steps = 0;
-  let last = memory().anon;
-  while (steady < 3) {
-    assert.ok(steps < 30, `warm-up settles (anonymous memory still changing after ${steps} x 10,000 rooms)`);
-    await churn(10000);
-    steps++;
-    const now = memory().anon;
-    steady = now === last ? steady + 1 : 0;
-    last = now;
-  }
+  await churn(10000);
+  await reconnect(20);
   const warm = memory();
-  console.log('no growth: warm-up settled after', steps, 'x 10,000 rooms;', JSON.stringify(warm));
   const t0 = Date.now();
   await churn(100000);
   console.log('no growth: 100k rooms in', Math.round((Date.now() - t0) / 1000), 's; helper after warm-up', JSON.stringify(warm), 'now', JSON.stringify(memory()));
   for (let round = 0; round < 3; round++) {
     const rooms = [];
     for (let i = 0; i < 50; i++) rooms.push(room(client, ['flood']));
+    await until(() => rooms.every((r) => r.err > 0), 60000, 'flood from every room');
     await sleep(3000);
     for (const r of rooms) r.p.kill('SIGKILL');
     await Promise.all(rooms.map((r) => r.done));
-    for (const r of rooms) assert.ok(r.err > 0, 'flood reached srvpro');
   }
   const writers = [];
   for (let i = 0; i < 40; i++) writers.push(room(client, ['chatter', '400']));
@@ -903,7 +896,7 @@ async function testNoGrowth() {
   await churn(1000);
   const end = memory();
   console.log('no growth: helper after warm-up', JSON.stringify(warm), 'at end', JSON.stringify(end));
-  assert.ok(end.anon - warm.anon <= 16, `helper anonymous memory did not grow (${warm.anon} -> ${end.anon} KB)`);
+  assert.ok(end.anon - warm.anon <= 256, `helper anonymous memory grew by at most 256 KB (${warm.anon} -> ${end.anon} KB)`);
   client.dispose();
   await stopHelper();
   console.log('ok no growth');
