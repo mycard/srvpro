@@ -227,7 +227,9 @@ extra_mode_list = global.extra_mode_list = [] # (rule) => void, with 'this' is R
 
 moment_now = global.moment_now = null
 moment_now_string = global.moment_now_string = null
-moment_long_ago_string = global.moment_long_ago_string = null
+# Room.last_active_time: ms, in whole seconds. Numbers, because the hang checks read it for every room every second.
+active_time_now = null
+active_time_long_ago = null
 
 rooms_count = 0
 
@@ -475,7 +477,8 @@ init = () ->
   setInterval ()->
     moment_now = global.moment_now = moment()
     moment_now_string = global.moment_now_string = moment_now.format()
-    moment_long_ago_string = global.moment_long_ago_string = moment().subtract(settings.modules.random_duel.hang_timeout - 19, 's').format()
+    active_time_now = moment_now.unix() * 1000
+    active_time_long_ago = moment().subtract(settings.modules.random_duel.hang_timeout - 19, 's').unix() * 1000
     return
   , 500
   
@@ -584,7 +587,7 @@ init = () ->
   if settings.modules.random_duel.enabled
     setInterval ()->
       for room in ROOM_all when room and room.duel_stage != ygopro.constants.DUEL_STAGE.BEGIN and room.random_type and room.last_active_time and room.waiting_for_player and room.get_disconnected_count() == 0 and (!settings.modules.side_timeout or room.duel_stage != ygopro.constants.DUEL_STAGE.SIDING) and !room.recovered
-        time_passed = Math.floor(moment_now.diff(room.last_active_time) / 1000)
+        time_passed = Math.floor((moment_now - room.last_active_time) / 1000)
         #log.info time_passed, moment_now_string
         if time_passed >= settings.modules.random_duel.hang_timeout
           room.refreshLastActiveTime()
@@ -602,7 +605,7 @@ init = () ->
   if settings.modules.mycard.enabled
     setInterval ()->
       for room in ROOM_all when room and room.duel_stage != ygopro.constants.DUEL_STAGE.BEGIN and room.arena and room.last_active_time and room.waiting_for_player and room.get_disconnected_count() == 0 and (!settings.modules.side_timeout or room.duel_stage != ygopro.constants.DUEL_STAGE.SIDING) and !room.recovered
-        time_passed = Math.floor(moment_now.diff(room.last_active_time) / 1000)
+        time_passed = Math.floor((moment_now - room.last_active_time) / 1000)
         #log.info time_passed
         if time_passed >= settings.modules.random_duel.hang_timeout
           room.refreshLastActiveTime()
@@ -2032,9 +2035,9 @@ class Room
 
   refreshLastActiveTime: (longAgo) ->
     if longAgo
-      @last_active_time = moment_long_ago_string
+      @last_active_time = active_time_long_ago
     else
-      @last_active_time = moment_now_string
+      @last_active_time = active_time_now
 
   addRecorderBuffer: (buffer) ->
     if settings.modules.cloud_replay.enabled
