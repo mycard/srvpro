@@ -44,6 +44,7 @@
   * 端口
     * `7911`: YGOPro端口
     * `7922`: 管理后台端口
+    * `7923`: 管理后台和房间列表的HTTPS端口（`modules.http.ssl.enabled`，默认关闭）
 
   * 数据卷
     * `/ygopro-server/config`: SRVPro配置文件数据卷
@@ -51,7 +52,11 @@
     * `/ygopro-server/decks`: 竞赛模式卡组数据卷
     * `/ygopro-server/replays`: 竞赛模式录像数据卷
 
-  * 若使用竞赛模式启动服务器，建议把启动命令修改为`pm2-docker start /ygopro-server/data/pm2-docker-tournament.js`。
+  * 若使用竞赛模式启动服务器，建议把启动命令修改为`pm2-docker start /ygopro-server/data/pm2-docker-tournament.json`。
+
+  * 减少卡顿的开关，都默认关闭，在`config/config.json`里打开后重启容器：
+    * `modules.spawn_helper`：由镜像自带的spawn-helper开房。把`enabled`设为`true`，`helper_socket`设为`/run/srvpro-spawn-helper/ygopro-server.sock`。日志出现`SPAWN HELPER CONNECTED`即生效。
+    * `modules.http.ssl.worker`：HTTPS端口（含房间列表推送）放到独立线程，需要`modules.http.ssl.enabled`已打开。日志出现`https worker listening`即生效。
 
 ### 高级功能
 * 待补充说明

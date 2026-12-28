@@ -7,6 +7,13 @@
 			"args": "start"
 		},
 		{
+			"name": "spawn-helper",
+			"script": "/usr/local/bin/srvpro-spawn-helper",
+			"args": "/run/srvpro-spawn-helper/ygopro-server.sock",
+			"interpreter": "none",
+			"treekill": false
+		},
+		{
 			"name": "windbot",
 			"script": "/ygopro-server/windbot/WindBot.exe",
 			"cwd": "/ygopro-server/windbot/",

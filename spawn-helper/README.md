@@ -38,8 +38,22 @@ The protocol is described at the top of `src/main.rs`; srvpro's side is `spawn-c
 - The helper runs as **the same user as srvpro**: its socket directory and srvpro's output socket are private to
   that user.
 - srvpro and the helper see the same `/tmp` (more exactly srvpro's `os.tmpdir()`, where its output socket is):
-  no `PrivateTmp=` on either, and not srvpro in a container with the helper outside. The Docker images do not
-  include the helper yet.
+  no `PrivateTmp=` on either, and not srvpro in a container with the helper outside.
+
+## Docker images
+
+The images contain the helper and start it with srvpro (`data/docker-start.sh` in the lite image, PM2 in the full
+one). It is not used until `config/config.json` says so; set this and restart the container:
+
+```json
+"spawn_helper": {
+  "enabled": true,
+  "helper_socket": "/run/srvpro-spawn-helper/ygopro-server.sock"
+}
+```
+
+A container started with its own command instead of the image's has no helper running; srvpro then starts rooms
+directly. The rest of this page up to "Check" is for srvpro installed on a host.
 
 ## Install
 

@@ -1,7 +1,10 @@
 # Dockerfile for SRVPro Lite
-ARG ALPINE_VERSION=3.23
-ARG NODE_VERSION=24
-ARG GIT_IMAGE=alpine/git:v2.52.0
+# base images by digest (multi-arch indexes; the tag is what the digest was on 2026-12-28)
+ARG ALPINE_IMAGE=alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+ARG NODE_IMAGE=node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35
+ARG GIT_IMAGE=alpine/git:v2.52.0@sha256:4a0e72d49596a1f5d3701aeedafdadc5c0da4062be4657c7bdc4017387f591cc
+# rust:1.83.0-slim-bookworm, the image spawn-helper/build-release.sh and the spawn_helper CI jobs use
+ARG RUST_IMAGE=rust@sha256:540c902e99c384163b688bbd8b5b8520e94e7731b27f7bd0eaa56ae1960627ab
 ARG USE_APK_CHINA_MIRROR=0
 ARG PREMAKE5_VERSION=5.0.0
 # sha256 of each source tarball; change together with its version
@@ -90,7 +93,13 @@ RUN set -eux; \
     git clone --branch="${IRRLICHT_BRANCH}" --depth=1 "${IRRLICHT_REPO}" irrlicht && \
     cp -rf premake/* .
 
-FROM alpine:${ALPINE_VERSION} AS premake-builder
+# the static binary the spawn_helper CI jobs release (same script and build path, so the same bytes)
+FROM ${RUST_IMAGE} AS spawn-helper-builder
+COPY spawn-helper /src/spawn-helper
+RUN sh /src/spawn-helper/build-release.sh --inside /out && \
+    mv "/out/spawn-helper-$(uname -m)" /out/srvpro-spawn-helper
+
+FROM ${ALPINE_IMAGE} AS premake-builder
 
 RUN apk add --no-cache build-base util-linux-dev
 
@@ -99,7 +108,7 @@ WORKDIR /usr/src/premake
 RUN \
     ./Bootstrap.sh
 
-FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS base
+FROM ${NODE_IMAGE} AS base
 ARG USE_APK_CHINA_MIRROR
 LABEL Author="Nanahira <nanahira@momobako.com>"
 
@@ -153,14 +162,17 @@ RUN NODE_ENV=production npm ci && \
 FROM base
 # srvpro
 COPY . /ygopro-server
-RUN mkdir -p config decks replays logs
+RUN mkdir -p config decks replays logs && \
+    mkdir -m 700 /run/srvpro-spawn-helper
 
 COPY --from=npm-ci /ygopro-server/node_modules /ygopro-server/node_modules
 COPY --from=ygopro-builder /usr/src/ygopro-dist /ygopro-server/ygopro
+# starts rooms for srvpro when modules.spawn_helper.enabled is set; see spawn-helper/README.md
+COPY --from=spawn-helper-builder /out/srvpro-spawn-helper /usr/local/bin/srvpro-spawn-helper
 
 # infos
 WORKDIR /ygopro-server
-EXPOSE 7911 7922 7933
+EXPOSE 7911 7922 7923 7933
 # VOLUME [ /ygopro-server/config, /ygopro-server/decks, /ygopro-server/replays ]
 
-CMD [ "npm", "start" ]
+CMD [ "sh", "/ygopro-server/data/docker-start.sh" ]

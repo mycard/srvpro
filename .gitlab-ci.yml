@@ -12,7 +12,6 @@ stages:
 
 variables:
   GIT_DEPTH: "1"
-  ALPINE_VERSION: "3.23"
 
 .docker-op:
   before_script:
@@ -52,7 +51,6 @@ variables:
       DOCKER_CI_BUILD_MODE=push
       DOCKER_CI_DOCKERFILE="Dockerfile.lite"
       DOCKER_CI_NO_CACHE="true"
-      export DOCKER_CI_ARG__ALPINE_VERSION="$ALPINE_VERSION"
       export DOCKER_CI_ARG__USE_MAT_CACHER="$USE_MAT_CACHER"
       export DOCKER_CI_ARG__USE_SIMD="$USE_SIMD"
       DOCKER_CI_BUILD_TAGS="$CI_COMMIT_REF_SLUG-$ARCH-lite"
@@ -98,8 +96,7 @@ build_lite_avx2_x86:
         DOCKER_CI_BUILD_TAGS="$DOCKER_CI_BUILD_TAGS ${docker_ci_target##*:}"
       done
       cd "$CI_PROJECT_DIR"
-      DOCKER_CI_ARGS="ALPINE_VERSION=$ALPINE_VERSION
-      USE_MAT_CACHER=$USE_MAT_CACHER
+      DOCKER_CI_ARGS="USE_MAT_CACHER=$USE_MAT_CACHER
       USE_SIMD=$USE_SIMD"
     - !reference ['.docker-ci:build', script]
   artifacts:
