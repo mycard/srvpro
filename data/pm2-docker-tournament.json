@@ -6,6 +6,13 @@
 			"cwd": "/ygopro-server"
 		},
 		{
+			"name": "spawn-helper",
+			"script": "/usr/local/bin/srvpro-spawn-helper",
+			"args": "/run/srvpro-spawn-helper/ygopro-server.sock",
+			"interpreter": "none",
+			"treekill": false
+		},
+		{
 			"name": "ygopro-tournament",
 			"script": "/ygopro-server/ygopro-tournament.js",
 			"cwd": "/ygopro-server"
