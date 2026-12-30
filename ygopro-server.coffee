@@ -86,6 +86,7 @@ import_datas = global.import_datas = [
   "ready_trap",
   "join_time",
   "arena_quit_free",
+  "arena_score",
   "replays_sent",
   "actual_version",
 ]
@@ -2748,6 +2749,7 @@ ygopro.stoc_follow 'JOIN_GAME', false, (buffer, info, client, server, datas)->
   if room.welcome2
     ygopro.stoc_send_chat(client, room.welcome2, ygopro.constants.COLORS.PINK)
   if settings.modules.arena_mode.enabled and !client.is_local and settings.modules.arena_mode.get_score #and not client.score_shown
+    joined_room = room # the handlers below set room again, to null once it is deleted
     request
       url: settings.modules.arena_mode.get_score + encodeURIComponent(client.name),
       json: true
@@ -2761,6 +2763,13 @@ ygopro.stoc_follow 'JOIN_GAME', false, (buffer, info, client, server, datas)->
         rank_txt = if body.arena_rank>0 then "${rank_arena}" + body.arena_rank else "${rank_blank}"
         ygopro.stoc_send_chat(client, "#{client.name}${exp_value_part1}#{body.exp}${exp_value_part2}${exp_value_part3}#{Math.round(body.pt)}#{rank_txt}${exp_value_part4}", ygopro.constants.COLORS.BABYBLUE)
         #client.score_shown = true
+        # for the room list, see roomlist.coffee
+        # a player who has reconnected since is another client, in the same place
+        scored_player = if client in joined_room.players then client else _.find(joined_room.players, (one)-> one.name == client.name and one.pos == client.pos)
+        if scored_player and body.pt? # the service may also have answered with an error
+          scored_player.arena_score = _.pick(body, 'pt', 'exp', 'arena_rank', 'athletic_win', 'athletic_lose', 'athletic_draw')
+          if joined_room.arena and joined_room.duel_stage != ygopro.constants.DUEL_STAGE.BEGIN and joined_room.get_playing_player().length >= 2 and settings.modules.http.websocket_roomlist
+            roomlist.scored joined_room
       return
   if settings.modules.random_duel.record_match_scores and room.random_type == 'M'
     for player in room.players when player.pos != 7
