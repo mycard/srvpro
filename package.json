@@ -47,6 +47,7 @@
     "test:spawn-helper": "node spawn-helper.test.js",
     "test:spawn-room": "node spawn-room.test.js",
     "test:roomlist-worker": "node roomlist-worker.test.js",
+    "test:roomlist-score": "node roomlist-score.test.js",
     "test:arena-interval": "node arena-interval.test.js",
     "test:hang-check": "node hang-check.test.js",
     "start": "node ygopro-server.js | bunyan",

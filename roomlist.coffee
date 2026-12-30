@@ -7,13 +7,22 @@ server = null
 # the messages and hands them over
 worker_host = null
 
+# In a match room a player has also what the arena service gave on joining (client.arena_score): pt (D.P), exp, arena_rank and
+# the athletic wins, losses and draws, so that nobody who shows the list has to ask for each player. Without an answer from it
+# they are left out.
+user_data = (client, room)->
+  user = {username: client.name, position: client.pos}
+  Object.assign(user, client.arena_score) if room.arena
+  user
+
 room_data = (room)->
   id: room.name,
   title: room.title || room.name,
   user: {username: room.username}
-  users: ({username: client.name, position: client.pos} for client in room.players),
+  users: (user_data(client, room) for client in room.players),
   options: room.get_roomlist_hostinfo(), # Should be updated when MyCard client updates
   arena: settings.modules.arena_mode.enabled && room.arena && settings.modules.arena_mode.mode
+  start_time: room.start_time # ISO 8601 with the offset; left out before the duel has started
 
 clients = new Set()
 
@@ -47,6 +56,11 @@ start = (room)->
   broadcast('delete', room.name, 'waiting') if !room.private
   broadcast('create', room_data(room), 'started')
 
+# A player's score that came only after the duel had started. Not an 'update': no duel that has started ever had one, and MDPro3
+# (1.4.10 and before) would write it over another duel in its list.
+scored = (room)->
+  broadcast('score', room_data(room), 'started')
+
 _delete = (room)->
   if(room.duel_stage != 0)
     broadcast('delete', room.name, 'started')
@@ -71,4 +85,5 @@ module.exports =
   create: create
   update: update
   start: start
+  scored: scored
   delete: _delete
